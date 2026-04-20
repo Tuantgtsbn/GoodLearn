@@ -1,0 +1,1165 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+model User {
+  id           String  @id @default(ulid())
+  email        String  @unique
+  username     String? @unique
+  passwordHash String? @map("password_hash")
+  fullName     String? @map("full_name")
+  gender       Gender?
+  phone        String? @map("phone") @db.VarChar(20)
+
+  role        Role      @default(USER)
+  gradeLevel  Int?      @map("grade_level")
+  dateOfBirth DateTime? @map("date_of_birth")
+
+  avatarFileId String? @unique @map("avatar_file_id") @db.Uuid
+  avatarUrl    String? @map("avatar_url") @db.Text
+  bio          String? @db.Text
+
+  addressId String? @unique @map("address_id")
+
+  isActive    Boolean   @default(true) @map("is_active")
+  isVerified  Boolean   @default(false) @map("is_verified")
+  lastLoginAt DateTime? @map("last_login_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  address           Address?           @relation(fields: [addressId], references: [id])
+  userAuthProviders UserAuthProvider[]
+  verificationCodes VerificationCode[]
+  refreshTokens     RefreshToken[]
+  sessions          Session[]
+  pointTransactions PointTransaction[]
+  orderPackages     OrderPackage[]
+  userQuota         UserQuota?
+  quotaLedgers      QuotaLedger[]
+  files             File[]             @relation("UserOwnedFiles")
+  deletedFiles      File[]             @relation("DeletedFiles")
+  avatarFile        File?              @relation("UserAvatarFile", fields: [avatarFileId], references: [id], onDelete: SetNull)
+  flashcardSets     FlashcardSet[]
+  videos            Video[]
+  quizzes           Quizz[]
+  quizAttempts      QuizAttempt[]
+  chatConversations ChatConversation[]
+  generationJobs    GenerationJob[]
+  notifications     Notification[]
+  bookmarks         Bookmark[]
+  contentLikes      ContentLike[]
+  contentComments   ContentComment[]
+  contacts          Contact[]
+  contactsReplied   Contact[]          @relation("ContactReplies")
+  feedbacks         Feedback[]
+  reviewApp         ReviewApp?
+  authorArticles    Article[]          @relation("ArticleAuthor")
+  assignedArticles  Article[]          @relation("ArticleAssignee")
+  songScores        SongScore[]
+
+  @@index([email], map: "idx_user_email")
+  @@index([username], map: "idx_user_username")
+  @@map("users")
+}
+
+model Address {
+  id        String   @id @default(uuid())
+  detail    String
+  ward      String
+  district  String?
+  city      String
+  country   String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User?
+
+  @@map("addresses")
+}
+
+model UserAuthProvider {
+  userId         String   @map("user_id")
+  provider       String   @db.VarChar(50)
+  providerUserId String   @map("provider_user_id") @db.VarChar(100)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, provider])
+  @@index([userId], map: "idx_userauthprovider_user_id")
+  @@index([provider], map: "idx_userauthprovider_provider")
+  @@map("user_auth_providers")
+}
+
+model VerificationCode {
+  id           String    @id @default(uuid())
+  userId       String?
+  email        String?
+  code         String
+  type         String
+  resendCount  Int       @default(0) @map("resend_count")
+  lastResendAt DateTime? @map("last_resend_at")
+  channel      String    @default("EMAIL")
+  expiresAt    DateTime
+  used         Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  user         User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
+  @@index([code])
+  @@index([used])
+  @@index([expiresAt])
+  @@map("verification_codes")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @db.VarChar(255)
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_refreshtoken_user_id")
+  @@index([token], map: "idx_refreshtoken_token")
+  @@index([expiresAt], map: "idx_refreshtoken_expires_at")
+  @@map("refresh_tokens")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_session_user_id")
+  @@map("sessions")
+}
+
+enum PackageType {
+  FREE
+  BASIC
+  PREMIUM
+}
+
+model Package {
+  packageId String      @id @default(uuid()) @map("package_id")
+  name      String      @unique @db.VarChar(100)
+  type      PackageType @unique @default(FREE)
+  isPopular Boolean     @default(false) @map("is_popular")
+
+  price         Int    @default(0)
+  discountPrice Int?   @map("discount_price")
+  unitPrice     String @default("VND") @map("unit_price")
+
+  maxCredits      Int  @map("max_credits")
+  maxCreateVideos Int  @map("max_create_videos")
+  maxChatMessages Int? @map("max_chat_messages")
+  maxFlashcards   Int  @map("max_flashcards")
+  maxVoiceCalls   Int  @map("max_voice_calls")
+  bonusCredits    Int  @map("bonus_credits")
+
+  canShareContent Boolean  @default(true) @map("can_share_content")
+  description     String?  @db.Text
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  orderPackages OrderPackage[]
+
+  @@index([type], map: "idx_package_type")
+  @@index([isActive], map: "idx_package_is_active")
+  @@map("packages")
+}
+
+enum UserPackageStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUND_IN_PROGRESS
+  REFUNDED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  PAID
+  CANCELED
+  FAILD
+  REFUNDED
+}
+
+model OrderPackage {
+  orderId   String @id @default(uuid()) @map("order_id")
+  code      String @unique @map("code") @db.VarChar(20)
+  userId    String @map("user_id")
+  packageId String @map("package_id")
+
+  paymentMethod String  @map("payment_method")
+  amountPaid    Decimal @map("amount_paid") @db.Decimal(10, 2)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  package Package @relation(fields: [packageId], references: [packageId], onDelete: Cascade)
+
+  paymentStatus PaymentStatus @default(UNPAID) @map("payment_status")
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  transactions Transactions[]
+
+  @@index([userId], map: "idx_orderpackage_user_id")
+  @@index([packageId], map: "idx_orderpackage_package_id")
+  @@index([userId, paymentStatus, createdAt], map: "idx_orderpackage_user_paymentstatus_createdat")
+  @@map("user_packages")
+}
+
+model Transactions {
+  id                 Int      @id @default(autoincrement())
+  gateway            String
+  transactionDate    DateTime @default(now())
+  accountNumber      String?  @map("account_number")
+  subAccount         String?  @map("sub_account")
+  amountIn           Decimal  @default(0.00) @map("amount_in") @db.Decimal(10, 2)
+  amountOut          Decimal  @default(0.00) @map("amount_out") @db.Decimal(10, 2)
+  accumulated        Decimal  @default(0.00) @map("accumulated") @db.Decimal(10, 2)
+  code               String?  @map("code")
+  transactionContent String?  @map("transaction_content") @db.Text
+  referenceNumber    String?  @map("reference_number")
+  body               String?  @map("body") @db.Text
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  orderId String       @map("order_id")
+  order   OrderPackage @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+
+  @@unique([code], map: "uq_transactions_code")
+}
+
+enum TransactionType {
+  EARNED_QUIZ
+  SPENT_FLASHCARD
+  SPENT_VIDEO
+  SPENT_VIDEO_CALL
+  SPENT_CHAT_MESSAGE
+  BONUS
+  REFUND
+  ADMIN_ADJUSTMENT
+}
+
+model PointTransaction {
+  id              String          @id @default(uuid())
+  userId          String          @map("user_id")
+  points          Int
+  transactionType TransactionType @map("transaction_type")
+
+  isPlus       Boolean @default(true) @map("is_plus")
+  pointsChange Int     @map("points_change")
+  balanceAfter Int     @map("balance_after")
+
+  referenceType String?  @map("reference_type") // quiz, flashcard, video, chat, video_call
+  description   String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_pointtransaction_user_id")
+  @@index([transactionType], map: "idx_pointtransaction_transaction_type")
+  @@index([userId, createdAt], map: "idx_pointtransaction_user_created_at")
+  @@map("point_transactions")
+}
+
+enum QuotaActionType {
+  PACKAGE_PURCHASE
+  QUIZ_REWARD
+  CHAT_USAGE
+  VIDEO_USAGE
+  FLASHCARD_USAGE
+  BONUS
+  REFUND
+  ADMIN_ADJUSTMENT
+  EXPIRATION
+}
+
+model UserQuota {
+  userId String @id @map("user_id")
+
+  totalCredits     Int @default(0) @map("total_credits")
+  usedCredits      Int @default(0) @map("used_credits")
+  remainingCredits Int @default(0) @map("remaining_credits")
+
+  totalChatMessages     Int @default(0) @map("total_chat_messages")
+  usedChatMessages      Int @default(0) @map("used_chat_messages")
+  remainingChatMessages Int @default(0) @map("remaining_chat_messages")
+
+  totalCreateVideos     Int @default(0) @map("total_create_videos")
+  usedCreateVideos      Int @default(0) @map("used_create_videos")
+  remainingCreateVideos Int @default(0) @map("remaining_create_videos")
+
+  totalFlashcards     Int @default(0) @map("total_flashcards")
+  usedFlashcards      Int @default(0) @map("used_flashcards")
+  remainingFlashcards Int @default(0) @map("remaining_flashcards")
+
+  totalVoiceCalls     Int @default(0) @map("total_voice_calls")
+  usedVoiceCalls      Int @default(0) @map("used_voice_calls")
+  remainingVoiceCalls Int @default(0) @map("remaining_voice_calls")
+
+  lastReconciledAt DateTime? @map("last_reconciled_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt], map: "idx_userquota_updated_at")
+  @@map("user_quotas")
+}
+
+model QuotaLedger {
+  id     String @id @default(uuid())
+  userId String @map("user_id")
+
+  actionType QuotaActionType @map("action_type")
+
+  creditDelta      Int @default(0) @map("credit_delta")
+  chatMessageDelta Int @default(0) @map("chat_message_delta")
+  createVideoDelta Int @default(0) @map("create_video_delta")
+  flashcardDelta   Int @default(0) @map("flashcard_delta")
+  voiceCallDelta   Int @default(0) @map("voice_call_delta")
+
+  referenceType String?  @map("reference_type")
+  referenceId   String?  @map("reference_id")
+  description   String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_quotaledger_user_id")
+  @@index([actionType], map: "idx_quotaledger_action_type")
+  @@index([userId, createdAt], map: "idx_quotaledger_user_created_at")
+  @@map("quota_ledgers")
+}
+
+enum FlashcardStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model FlashcardSet {
+  id     String  @id @default(uuid())
+  userId String? @map("user_id")
+
+  title       String  @db.VarChar(255)
+  description String? @db.VarChar(500)
+  subjectId   String? @map("subject_id")
+  gradeLevel  Int?    @map("grade_level")
+
+  aiModel          String?         @map("ai_model") // e.g., "gpt-3.5-turbo", "gpt-4"
+  generationStatus FlashcardStatus @default(PENDING) @map("generation_status") // pending, in_progress, completed, failed
+
+  isOfSystem Boolean @default(false) @map("is_of_system")
+  isPublic   Boolean @default(false) @map("is_public")
+  isFeatured Boolean @default(false) @map("is_featured")
+
+  viewCount  Int @default(0) @map("view_count")
+  cloneCount Int @default(0) @map("clone_count")
+  likeCount  Int @default(0) @map("like_count")
+  doCount    Int @default(0) @map("do_count")
+
+  createdAt  DateTime    @default(now()) @map("created_at")
+  updatedAt  DateTime    @updatedAt @map("updated_at")
+  flashcards Flashcard[]
+
+  user    User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subject Subject? @relation(fields: [subjectId], references: [subjectId], onDelete: SetNull)
+
+  @@index([userId], map: "idx_flashcardset_user_id")
+  @@index([generationStatus], map: "idx_flashcardset_generation_status")
+  @@index([isPublic, createdAt], map: "idx_flashcardset_public_created_at")
+  @@index([gradeLevel, isPublic], map: "idx_flashcardset_subject_grade_public")
+  @@map("flashcard_sets")
+}
+
+enum FlashcardType {
+  BASIC
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  FILL_IN_THE_BLANK
+}
+
+model Flashcard {
+  id               String  @id @default(uuid())
+  flashcardSetId   String  @map("flashcard_set_id")
+  frontImageFileId String? @map("front_image_file_id") @db.Uuid
+  backImageFileId  String? @map("back_image_file_id") @db.Uuid
+  audioFileId      String? @map("audio_file_id") @db.Uuid
+
+  type FlashcardType @default(BASIC)
+
+  frontContent String @db.Text
+  backContent  String @db.Text
+
+  frontImageUrl String? @map("front_image_url") @db.Text
+  backImageUrl  String? @map("back_image_url") @db.Text
+  audioUrl      String? @map("audio_url") @db.Text
+
+  cardOrder Int      @default(0) @map("card_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  flashcardSet   FlashcardSet @relation(fields: [flashcardSetId], references: [id], onDelete: Cascade)
+  frontImageFile File?        @relation("FlashcardFrontImageFile", fields: [frontImageFileId], references: [id], onDelete: SetNull)
+  backImageFile  File?        @relation("FlashcardBackImageFile", fields: [backImageFileId], references: [id], onDelete: SetNull)
+  audioFile      File?        @relation("FlashcardAudioFile", fields: [audioFileId], references: [id], onDelete: SetNull)
+
+  @@index([flashcardSetId], map: "idx_flashcard_flashcardset_id")
+  @@index([frontImageFileId], map: "idx_flashcard_front_image_file_id")
+  @@index([backImageFileId], map: "idx_flashcard_back_image_file_id")
+  @@index([audioFileId], map: "idx_flashcard_audio_file_id")
+  @@map("flashcards")
+}
+
+enum GenerationStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model Video {
+  id              String  @id @default(uuid())
+  userId          String? @map("user_id")
+  videoFileId     String? @map("video_file_id") @db.Uuid
+  thumbnailFileId String? @map("thumbnail_file_id") @db.Uuid
+
+  title       String  @db.VarChar(255)
+  description String? @db.VarChar(500)
+  subject     String? @db.VarChar(100)
+  gradeLevel  Int?    @map("grade_level")
+
+  aiModel          String?          @map("ai_model") // e.g., "gpt-3.5-turbo", "gpt-4"
+  generationStatus GenerationStatus @default(PENDING) @map("generation_status")
+
+  videoUrl     String? @map("video_url") @db.Text
+  thumbnailUrl String? @map("thumbnail_url") @db.Text
+  duration     Int?    @map("duration") // in seconds
+  fileSize     Int?    @map("file_size") // in bytes
+
+  scriptContent String? @db.Text
+  transcript    String? @db.Text
+
+  isPublic   Boolean @default(false) @map("is_public")
+  isFeatured Boolean @default(false) @map("is_featured")
+
+  viewCount Int @default(0) @map("view_count")
+  likeCount Int @default(0) @map("like_count")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user          User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  videoFile     File? @relation("VideoPrimaryFile", fields: [videoFileId], references: [id], onDelete: SetNull)
+  thumbnailFile File? @relation("VideoThumbnailFile", fields: [thumbnailFileId], references: [id], onDelete: SetNull)
+
+  @@index([userId], map: "idx_video_user_id")
+  @@index([videoFileId], map: "idx_video_video_file_id")
+  @@index([thumbnailFileId], map: "idx_video_thumbnail_file_id")
+  @@index([subject], map: "idx_video_subject")
+  @@index([gradeLevel], map: "idx_video_grade_level")
+  @@index([generationStatus], map: "idx_video_generation_status")
+  @@index([isPublic, createdAt], map: "idx_video_public_created_at")
+  @@map("videos")
+}
+
+model Quizz {
+  id         String  @id @default(uuid())
+  userId     String? @map("user_id")
+  isOfSystem Boolean @default(true) @map("is_of_system")
+
+  title          String  @db.VarChar(255)
+  description    String? @db.VarChar(500)
+  subjectId      String? @map("subject_id")
+  testCategoryId String? @map("test_category_id")
+
+  gradeLevel Int? @map("grade_level")
+
+  aiModel          String?           @map("ai_model") // e.g., "gpt-3.5-turbo", "gpt-4"
+  generationStatus GenerationStatus? @map("generation_status")
+
+  timeLimit              Int? @map("time_limit") // in seconds
+  passingScorePercentage Int? @map("passing_score_percentage")
+
+  pointsToComplete   Int @default(0) @map("points_to_complete")
+  pointsToEarn       Int @default(0) @map("points_to_earn")
+  giftCredits        Int @default(0) @map("gift_credits")
+  maxAttemptsPerUser Int @default(0) @map("max_attempts")
+
+  isPublic   Boolean @default(false) @map("is_public")
+  isFeatured Boolean @default(false) @map("is_featured")
+
+  totalAttempts    Int     @default(0) @map("total_attempts")
+  totalCompletions Int     @default(0) @map("total_completions")
+  averageScore     Decimal @default(0) @map("average_score") @db.Decimal(5, 2)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  subject      Subject?      @relation(fields: [subjectId], references: [subjectId], onDelete: SetNull)
+  testCategory TestCategory? @relation(fields: [testCategoryId], references: [categoryId], onDelete: SetNull)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId], map: "idx_quizz_user_id")
+  @@index([subjectId], map: "idx_quizz_subject")
+  @@index([testCategoryId], map: "idx_quizz_test_category")
+  @@index([gradeLevel], map: "idx_quizz_grade_level")
+  @@index([isPublic, createdAt], map: "idx_quizz_public_created_at")
+  @@index([generationStatus], map: "idx_quizz_generation_status")
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id                  String  @id @default(uuid())
+  quizId              String  @map("quiz_id")
+  questionImageFileId String? @map("question_image_file_id") @db.Uuid
+  questionTitle       String  @db.VarChar(255)
+  questionText        String  @db.Text
+  questionImageUrl    String? @map("question_image_url") @db.Text
+
+  correctAnswer String[] @map("correct_answer")
+  explanation   String?  @db.Text
+
+  questionType   String @map("question_type")
+  points         Int    @default(1)
+  questrionOrder Int    @default(0) @map("question_order")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  answerOptions  QuizAnswerOption[]
+  attemptAnswers QuizAttemptAnswer[]
+
+  quiz              Quizz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  questionImageFile File? @relation("QuizQuestionImageFile", fields: [questionImageFileId], references: [id], onDelete: SetNull)
+
+  @@unique([quizId, questrionOrder], map: "uq_quizquestion_quiz_order")
+  @@index([quizId], map: "idx_quizquestion_quiz_id")
+  @@index([questionImageFileId], map: "idx_quizquestion_question_image_file_id")
+  @@map("quiz_questions")
+}
+
+model QuizAnswerOption {
+  id                String  @id @default(uuid())
+  questionId        String  @map("question_id")
+  optionImageFileId String? @map("option_image_file_id") @db.Uuid
+
+  optionLabel    String  @map("option_label") // e.g., "A", "B", "C", "D"
+  optionText     String  @db.Text
+  optionImageUrl String? @map("option_image_url") @db.Text
+
+  optionOrder Int @default(0) @map("option_order")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  question        QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  optionImageFile File?        @relation("QuizAnswerOptionImageFile", fields: [optionImageFileId], references: [id], onDelete: SetNull)
+
+  @@unique([questionId, optionLabel], map: "uq_quizansweroption_question_label")
+  @@index([questionId], map: "idx_quizansweroption_question_id")
+  @@index([optionImageFileId], map: "idx_quizansweroption_option_image_file_id")
+  @@map("quiz_answer_options")
+}
+
+model QuizAttempt {
+  id     String @id @default(uuid())
+  userId String @map("user_id")
+  quizId String @map("quiz_id")
+
+  score    Decimal  @default(0) @db.Decimal(5, 2)
+  maxScore Int      @map("max_score")
+  isPassed Boolean? @map("is_passed")
+
+  startedAt        DateTime  @default(now()) @map("started_at")
+  completedAt      DateTime? @map("completed_at")
+  timeSpentSeconds Int?      @map("time_spent_seconds")
+
+  pointsEarned Int?     @default(0) @map("points_earned")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  answers QuizAttemptAnswer[]
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz Quizz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_quizattempt_user_id")
+  @@index([quizId], map: "idx_quizattempt_quiz_id")
+  @@index([userId, quizId], map: "idx_quizattempt_user_quiz")
+  @@index([quizId, createdAt], map: "idx_quizattempt_quiz_created_at")
+  @@map("quiz_attempts")
+}
+
+model QuizAttemptAnswer {
+  id         String @id @default(uuid())
+  attemptId  String @map("attempt_id")
+  questionId String @map("question_id")
+
+  selectedOptions String[] @map("selected_options") // e.g., ["A", "C"]
+  isCorrect       Boolean? @map("is_correct")
+  pointsEarned    Int?     @map("points_earned")
+
+  answeredAt DateTime @default(now()) @map("answered_at")
+
+  attempt  QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId], map: "uq_quizattemptanswer_attempt_question")
+  @@index([attemptId], map: "idx_quizattemptanswer_attempt_id")
+  @@index([questionId], map: "idx_quizattemptanswer_question_id")
+  @@map("quiz_attempt_answers")
+}
+
+// Social features
+model ContentLike {
+  id     String @id @default(uuid())
+  userId String @map("user_id")
+
+  contentType String @map("content_type") // "video", "flashcard_set", "quiz"
+  contentId   String @map("content_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentType, contentId], map: "uq_contentlike_user_content")
+  @@index([userId], map: "idx_contentlike_user_id")
+  @@index([contentType, contentId], map: "idx_contentlike_content")
+  @@map("content_likes")
+}
+
+model ContentComment {
+  id     String @id @default(uuid())
+  userId String @map("user_id")
+
+  contentType String @map("content_type") // "video", "flashcard_set", "quiz"
+  contentId   String @map("content_id")
+
+  commentText String @map("comment_text") @db.Text
+
+  parentCommentId String? @map("parent_comment_id") // for nested comments
+
+  isEdited  Boolean? @default(false) @map("is_edited")
+  isDeleted Boolean? @default(false) @map("is_deleted")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  parentComment ContentComment?  @relation("ContentCommentReplies", fields: [parentCommentId], references: [id], onDelete: SetNull)
+  replies       ContentComment[] @relation("ContentCommentReplies")
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_contentcomment_user_id")
+  @@index([contentType, contentId], map: "idx_contentcomment_content")
+  @@index([parentCommentId], map: "idx_contentcomment_parent_comment_id")
+  @@map("content_comments")
+}
+
+// Chat
+
+model ChatConversation {
+  id     String @id @default(ulid())
+  userId String @map("user_id")
+
+  title String? @db.VarChar(255)
+
+  subject    String? @db.VarChar(100)
+  gradeLevel Int?    @map("grade_level")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  messages ChatMessage[]
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_chatconversation_user_id")
+  @@index([userId, updatedAt], map: "idx_chatconversation_user_updated_at")
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  messageId        String  @id @default(uuid()) @map("message_id")
+  conversationId   String  @map("conversation_id")
+  attachmentFileId String? @map("attachment_file_id") @db.Uuid
+  generationJobId  String? @map("generation_job_id")
+
+  role        String @map("role") // "user" or "assistant" or "system" or "tool"
+  type String @map("content_type") // "text", "image", "audio", "video", "tool"
+  content     String @default("") @db.Text
+
+  provider     String? @map("provider") @db.VarChar(50) // e.g. "openrouter"
+  model        String? @map("model") @db.VarChar(120)
+  finishReason String? @map("finish_reason") @db.VarChar(50)
+
+  toolName      String? @map("tool_name") @db.VarChar(100)
+  toolCallId    String? @map("tool_call_id") @db.VarChar(120)
+  toolArguments Json?   @map("tool_arguments")
+  toolResult    Json?   @map("tool_result")
+  metadata      Json?   @map("metadata")
+
+  hasAttachment  Boolean @default(false) @map("has_attachment")
+  attachmentType String? @map("attachment_type") // "image", "audio", "video"
+  attachmentUrl  String? @map("attachment_url") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  attachmentFile File?            @relation("ChatMessageAttachmentFile", fields: [attachmentFileId], references: [id], onDelete: SetNull)
+  generationJob GenerationJob?    @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+  like Boolean? @map("like")
+
+  @@index([conversationId], map: "idx_chatmessage_conversation_id")
+  @@index([attachmentFileId], map: "idx_chatmessage_attachment_file_id")
+  @@index([generationJobId], map: "idx_chatmessage_generation_job_id")
+  @@index([conversationId, createdAt], map: "idx_chatmessage_conversation_created_at")
+  @@index([toolCallId], map: "idx_chatmessage_tool_call_id")
+  @@map("chat_messages")
+}
+
+enum GenerationJobType {
+  VIDEO
+  FLASHCARD
+}
+
+enum GenerationJobStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+model GenerationJob {
+  id         String  @id @default(ulid())
+  userId     String  @map("user_id")
+  queueJobId String? @map("queue_job_id")
+
+  type     GenerationJobType
+  status   GenerationJobStatus @default(PENDING)
+  progress Int                 @default(0)
+
+  inputPrompt    String? @map("input_prompt") @db.Text
+  normalizedArgs Json?   @map("normalized_args")
+  resultType     String? @map("result_type") @db.VarChar(50)
+  resultId       String? @map("result_id")
+  errorMessage   String? @map("error_message") @db.Text
+
+  createdAt  DateTime  @default(now()) @map("created_at")
+  startedAt  DateTime? @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([userId], map: "idx_generation_job_user_id")
+  @@index([status], map: "idx_generation_job_status")
+  @@index([type], map: "idx_generation_job_type")
+  @@index([createdAt], map: "idx_generation_job_created_at")
+  @@index([queueJobId], map: "idx_generation_job_queue_job_id")
+  @@map("generation_jobs")
+}
+
+// Notifications
+model Notification {
+  notificationId String @id @default(ulid()) @map("notification_id")
+  userId         String @map("user_id")
+
+  notificationType String @map("notification_type") // e.g., "quiz_result", "new_content", "system_alert"
+
+  title   String @db.VarChar(255)
+  message String @db.Text
+
+  actionUrl String? @map("action_url") @db.Text
+
+  isRead Boolean @default(false) @map("is_read")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  isDeleted Boolean  @default(false) @map("is_deleted")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_notification_user_id")
+  @@index([userId, isRead], map: "idx_notification_user_id_is_read")
+  @@map("notifications")
+}
+
+// Subject
+model Subject {
+  subjectId    String   @id @default(uuid()) @map("subject_id")
+  iconName     String?  @map("icon_name")
+  subjectName  String   @map("subject_name") @db.VarChar(100)
+  subjectCode  String   @map("subject_code") @db.VarChar(20)
+  description  String?  @db.Text
+  colorHex     String?  @map("color_hex") // e.g., "#FF5733"
+  displayOrder Int      @default(0) @map("display_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  quizzes       Quizz[]
+  flashcardSets FlashcardSet[]
+
+  @@map("subjects")
+}
+
+model TestCategory {
+  categoryId   String  @id @default(uuid()) @map("category_id")
+  iconName     String? @map("icon_name")
+  categoryName String  @map("category_name") @db.VarChar(100)
+  categoryCode String  @map("category_code") @db.VarChar(20)
+  description  String? @db.Text
+
+  displayOrder Int @default(0) @map("display_order")
+
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  quizzes Quizz[]
+
+  @@map("test_categories")
+}
+
+model Bookmark {
+  bookmarkId  String   @id @default(uuid()) @map("bookmark_id")
+  userId      String   @map("user_id")
+  contentType String   @map("content_type") // "video", "flashcard_set", "quiz"
+  contentId   String   @map("content_id")
+  notes       String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentType, contentId], map: "uq_bookmark_user_content")
+  @@index([userId], map: "idx_bookmark_user_id")
+  @@index([contentType, contentId], map: "idx_bookmark_content")
+  @@map("bookmarks")
+}
+
+enum FileType {
+  avatar
+  thumbnail
+  video
+  image
+  audio
+  document
+  raw_upload
+}
+
+enum FileStatus {
+  pending
+  processing
+  completed
+  failed
+}
+
+model File {
+  id         String  @id @default(uuid()) @db.Uuid
+  ownerId    String? @map("owner_id")
+  bucketName String  @map("bucket_name")
+  storageKey String  @unique @map("storage_key")
+
+  originalFileName String @map("original_file_name") @db.Text
+  storedFileName   String @map("stored_file_name") @db.Text
+
+  fileExtension String   @map("file_extension") @db.VarChar(20)
+  fileType      FileType @map("file_type")
+  mimeType      String   @map("mime_type")
+  sizeBytes     Int      @map("size_bytes")
+
+  storageUrl         String    @map("storage_url") @db.Text
+  cdnUrl             String?   @map("cdn_url") @db.Text
+  signedUrl          String?   @map("signed_url") @db.Text
+  signedUrlExpiresAt DateTime? @map("signed_url_expires_at")
+
+  visibility      String     @map("visibility") // "private", "public", "unlisted"
+  status          FileStatus @default(pending) @map("status")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+  deletedByUserId String?    @map("deleted_by_user_id")
+  deleteReason    String?    @map("delete_reason") @db.Text
+
+  owner                  User?              @relation("UserOwnedFiles", fields: [ownerId], references: [id], onDelete: SetNull)
+  deletedByUser          User?              @relation("DeletedFiles", fields: [deletedByUserId], references: [id], onDelete: SetNull)
+  avatarOfUsers          User[]             @relation("UserAvatarFile")
+  primaryVideos          Video[]            @relation("VideoPrimaryFile")
+  thumbnailVideos        Video[]            @relation("VideoThumbnailFile")
+  flashcardFrontImages   Flashcard[]        @relation("FlashcardFrontImageFile")
+  flashcardBackImages    Flashcard[]        @relation("FlashcardBackImageFile")
+  flashcardAudios        Flashcard[]        @relation("FlashcardAudioFile")
+  quizQuestionImages     QuizQuestion[]     @relation("QuizQuestionImageFile")
+  quizAnswerOptionImages QuizAnswerOption[] @relation("QuizAnswerOptionImageFile")
+  chatMessageAttachments ChatMessage[]      @relation("ChatMessageAttachmentFile")
+  articleFiles           ArticleFile[]      @relation("ArticleFileFiles")
+  fileUsages             FileUsage[]
+  songFiles              SongFile[]
+
+  @@index([ownerId], map: "idx_file_owner_id")
+  @@index([storageKey], map: "idx_file_storage_key")
+  @@index([fileType], map: "idx_file_file_type")
+  @@index([status], map: "idx_file_status")
+  @@map("files")
+}
+
+model FileUsage {
+  id           String   @id @default(uuid()) @db.Uuid
+  fileId       String   @map("file_id") @db.Uuid
+  entityType   String   @map("entity_type") // "video", "flashcard", "chat_message", etc.
+  entityId     String   @map("entity_id") // e.g., videoId, flashcardId, chatMessageId
+  usageType    String   @map("usage_type") // "primary",
+  createdAt    DateTime @default(now()) @map("created_at")
+  displayOrder Int      @default(0) @map("display_order") @db.SmallInt
+
+  file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, entityType, entityId, usageType], map: "uq_file_usage_file_entity_usage")
+  @@index([fileId], map: "idx_file_usage_file_id")
+  @@index([entityType, entityId], map: "idx_file_usage_entity")
+  @@index([createdAt], map: "idx_file_usage_created_at")
+  @@map("file_usages")
+}
+
+// Manage subject and grade level for content
+
+model Contact {
+  contactId String  @id @default(uuid()) @map("contact_id")
+  userId    String? @map("user_id")
+  fullName  String  @map("full_name") @db.VarChar(255)
+  email     String  @map("email") @db.VarChar(255)
+  phone     String? @map("phone") @db.VarChar(20)
+  subject   String? @map("subject") @db.VarChar(100)
+  content   String? @map("content") @db.Text
+  isRead    Boolean @default(false) @map("is_read")
+
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userIdReply String?   @map("user_id_reply")
+  userReply   User?     @relation("ContactReplies", fields: [userIdReply], references: [id], onDelete: SetNull)
+  reply       String?   @map("reply") @db.Text
+  repliedAt   DateTime? @map("replied_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId], map: "idx_contact_user_id")
+  @@index([userIdReply], map: "idx_contact_user_id_reply")
+  @@map("contacts")
+}
+
+model Feedback {
+  feedbackId String @id @default(uuid()) @map("feedback_id")
+  userId     String @map("user_id")
+  content    String @map("content") @db.Text
+  rating     Float? @map("rating") // e.g., 1-5 stars
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId], map: "idx_feedback_user_id")
+  @@map("feedbacks")
+}
+
+model ReviewApp {
+  id        String   @id @default(uuid()) @map("id")
+  userId    String?  @unique @map("user_id")
+  rating    Float?   @map("rating")
+  content   String?  @map("content") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("review_apps")
+}
+
+// Article
+model Category {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  slug        String     @unique
+  parentId    String?    @map("parent_id")
+  parent      Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Category[] @relation("CategoryHierarchy")
+  description String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  articles    Article[]  @relation("ArticleCategory")
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+model Tag {
+  id          String       @id @default(uuid())
+  name        String       @unique
+  slug        String       @unique
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  articleTags ArticleTag[] @relation("ArticleTags")
+
+  @@map("tags")
+}
+
+enum ArticleStatus {
+  draft
+  pending_review
+  published
+  rejected
+  reedited
+}
+
+model Article {
+  id           String        @id @default(uuid())
+  title        String
+  content      String        @db.Text
+  summary      String?
+  slug         String        @unique
+  viewCount    Int           @default(0) @map("view_count")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  publishedAt  DateTime?     @map("published_at")
+  authorId     String        @map("author_id")
+  categoryId   String        @map("category_id")
+  author       User          @relation("ArticleAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  status       ArticleStatus @default(draft)
+  featured     Boolean       @default(false) // đánh dấu bài viết nổi bật để hiển thị trên trang chủ
+  extras       Json?         @map("extras")
+  toc          Json?         @map("toc")
+  assigneeId   String?       @map("assignee_id") // người được giao nhiệm vụ chỉnh sửa lại bài viết
+  assignee     User?         @relation("ArticleAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  reasonReject String?       @map("reason_reject") // lý do từ chối duyệt bài viết
+
+  category     Category      @relation("ArticleCategory", fields: [categoryId], references: [id], onDelete: Cascade)
+  articleTags  ArticleTag[]  @relation("ArticleTags")
+  articleFiles ArticleFile[] @relation("ArticleFileArticles")
+
+  @@index([authorId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([featured])
+  @@index([assigneeId])
+  @@index([publishedAt])
+  @@index([createdAt])
+  @@map("articles")
+}
+
+model ArticleTag {
+  articleId String @map("article_id")
+  tagId     String @map("tag_id")
+
+  article Article @relation("ArticleTags", fields: [articleId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation("ArticleTags", fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, tagId])
+  @@index([tagId])
+  @@map("article_tags")
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  FILE
+}
+
+model ArticleFile {
+  id        String    @id @default(uuid())
+  articleId String    @map("article_id")
+  fileId    String    @map("file_id") @db.Uuid
+  usageType String    @map("usage_type") // "thumbnail", "content".
+  mediaType MediaType @map("media_type")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  article Article @relation("ArticleFileArticles", fields: [articleId], references: [id], onDelete: Cascade)
+  file    File    @relation("ArticleFileFiles", fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([articleId])
+  @@index([fileId])
+  @@map("article_files")
+}
+
+model Song {
+  id                String      @id @default(uuid())
+  title             String
+  artists           String[]
+  genre             String?
+  durationSeconds   Float?
+  hasReferenceAudio Boolean     @default(false) @map("has_reference_audio")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  songFiles         SongFile[]
+  songScores        SongScore[]
+
+  @@map("songs")
+}
+
+model SongFile {
+  id        String   @id @default(uuid())
+  songId    String   @map("song_id")
+  fileId    String   @map("file_id") @db.Uuid
+  usageType String   @map("usage_type") // lrc, thumbnail, audio gốc, audio karaoke
+  createdAt DateTime @default(now()) @map("created_at")
+
+  song Song @relation(fields: [songId], references: [id], onDelete: Cascade)
+  file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([songId])
+  @@index([fileId])
+  @@map("song_files")
+}
+
+enum ScoreStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model SongScore {
+  id     String @id @default(uuid())
+  songId String @map("song_id")
+  userId String @map("user_id")
+
+  status ScoreStatus @default(PROCESSING)
+
+  totalScore     Float?  @map("total_score")
+  grade          String?
+  pitchScore     Float?  @map("pith_score")
+  rhythmScore    Float?  @map("rhythm_score")
+  stabilityScore Float?  @map("stability_score")
+  dynamicsScore  Float?  @map("dynamics_score")
+
+  processingTimeMs Float?   @map("processing_time_ms")
+  rawResultJson    String?  @map("raw_result_json") @db.Text
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+  song Song @relation(fields: [songId], references: [id])
+
+  @@map("song_scores")
+}
